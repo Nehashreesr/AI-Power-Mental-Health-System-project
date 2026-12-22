@@ -1,19 +1,16 @@
+
 import React, { useEffect, useState } from "react";
 import "./App.css";
 import { getAuth, onAuthStateChanged } from "firebase/auth";
 
 const API_URL = "http://127.0.0.1:5000";
 
-function MoodTracker() {
+function MoodTracker({ onMoodSaved }) {
   const [selectedMood, setSelectedMood] = useState("");
   const [note, setNote] = useState("");
   const [message, setMessage] = useState("");
   const [savedMoods, setSavedMoods] = useState([]);
   const [loading, setLoading] = useState(false);
-
-  // --------------------------------
-  // MOODS
-  // --------------------------------
 
   const moods = [
     { name: "Happy", emoji: "😊", color: "#facc15" },
@@ -25,127 +22,81 @@ function MoodTracker() {
     { name: "Fear", emoji: "😨", color: "#a855f7" },
   ];
 
-  // --------------------------------
-  // GET CURRENT FIREBASE USER
-  // --------------------------------
-
-  const getCurrentUser = () => {
-    const auth = getAuth();
-    return auth.currentUser;
-  };
-
-  // --------------------------------
   // LOAD MOODS FROM POSTGRESQL
-  // --------------------------------
-
   const loadMoods = async (user) => {
+    if (!user) {
+      setSavedMoods([]);
+      return;
+    }
+
     try {
-      if (!user) {
-        setSavedMoods([]);
-        return;
-      }
-
-      console.log(
-        "MoodTracker - Loading moods for:",
-        user.uid
-      );
-
       const response = await fetch(
         `${API_URL}/moods/${user.uid}`
       );
 
-      if (!response.ok) {
-        throw new Error("Failed to load moods");
-      }
-
       const data = await response.json();
 
-      if (data.success) {
-        setSavedMoods(data.moods || []);
-
-        console.log(
-          "MoodTracker - Moods loaded:",
-          data.moods || []
-        );
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Failed to load moods");
       }
+
+      setSavedMoods(data.moods || []);
     } catch (error) {
-      console.error(
-        "LOAD MOODS ERROR:",
-        error
-      );
+      console.error("LOAD MOODS ERROR:", error);
     }
   };
 
-  // --------------------------------
-  // LOAD MOODS AFTER LOGIN
-  // --------------------------------
-
+  // LOAD MOODS AFTER FIREBASE LOGIN
   useEffect(() => {
     const auth = getAuth();
 
-    /*
-      Firebase may take a moment to restore
-      the login session after page refresh.
-
-      onAuthStateChanged runs only for this
-      component and loads the moods once.
-    */
-
-    const unsubscribe =
-      onAuthStateChanged(
-        auth,
-        (user) => {
-          loadMoods(user);
-        }
-      );
+    const unsubscribe = onAuthStateChanged(auth, (user) => {
+      loadMoods(user);
+    });
 
     return () => unsubscribe();
   }, []);
 
-  // --------------------------------
-  // LISTEN FOR MOOD UPDATES
-  // --------------------------------
-
+  // LISTEN FOR MOOD UPDATES FROM OTHER COMPONENTS
   useEffect(() => {
-    const handleMoodUpdated = () => {
-      const user = getCurrentUser();
+    const handleMoodUpdated = (event) => {
+      const user = getAuth().currentUser;
 
       if (user) {
-        loadMoods(user);
+        if (event.detail) {
+          setSavedMoods((previous) => {
+            const exists = previous.some(
+              (item) => String(item.id) === String(event.detail.id)
+            );
+
+            if (exists) return previous;
+
+            return [event.detail, ...previous];
+          });
+        } else {
+          loadMoods(user);
+        }
       }
     };
 
-    window.addEventListener(
-      "moodUpdated",
-      handleMoodUpdated
-    );
+    window.addEventListener("moodUpdated", handleMoodUpdated);
 
     return () => {
-      window.removeEventListener(
-        "moodUpdated",
-        handleMoodUpdated
-      );
+      window.removeEventListener("moodUpdated", handleMoodUpdated);
     };
   }, []);
 
-  // --------------------------------
-  // SAVE MOOD
-  // --------------------------------
-
+  // SAVE MOOD AND OPEN AI WELLNESS
   const saveMood = async () => {
     if (!selectedMood) {
-      setMessage(
-        "Please select your mood first."
-      );
+      setMessage("Please select your mood first.");
       return;
     }
 
-    const user = getCurrentUser();
+    const user = getAuth().currentUser;
 
     if (!user) {
-      setMessage(
-        "Please login first."
-      );
+      setMessage("Please login first.");
       return;
     }
 
@@ -154,132 +105,88 @@ function MoodTracker() {
       setMessage("");
 
       const moodToSave = selectedMood;
-      const noteToSave = note;
+      const noteToSave = note.trim();
 
-      // --------------------------------
-      // SAVE TO POSTGRESQL
-      // --------------------------------
+      // SAVE MOOD TO POSTGRESQL
+      const response = await fetch(`${API_URL}/moods`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          firebase_uid: user.uid,
+          mood: moodToSave,
+          note: noteToSave,
+          source: "mood",
+        }),
+      });
 
-      const response = await fetch(
-        `${API_URL}/moods`,
-        {
-          method: "POST",
+      const data = await response.json();
 
-          headers: {
-            "Content-Type": "application/json",
-          },
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || "Failed to save mood");
+      }
 
-          body: JSON.stringify({
-            firebase_uid: user.uid,
-            mood: moodToSave,
-            note: noteToSave,
-            source: "mood",
-            confidence: null,
-          }),
-        }
+      // PREPARE SAVED MOOD
+      const newMood = {
+        id: data.mood?.id || Date.now(),
+        firebase_uid: user.uid,
+        mood: moodToSave,
+        note: noteToSave,
+        source: "mood",
+        created_at:
+          data.mood?.created_at || new Date().toISOString(),
+      };
+
+      // UPDATE MOOD HISTORY
+      setSavedMoods((previous) => [
+        newMood,
+        ...previous,
+      ]);
+
+      // NOTIFY OTHER COMPONENTS
+      window.dispatchEvent(
+        new CustomEvent("moodUpdated", {
+          detail: newMood,
+        })
       );
 
-      const data =
-        await response.json();
-
-      if (
-        !response.ok ||
-        !data.success
-      ) {
-        throw new Error(
-          data.error ||
-            "Failed to save mood"
+      // SEND SAVED MOOD TO APP.JSX
+      if (typeof onMoodSaved === "function") {
+        onMoodSaved(newMood);
+      } else {
+        console.error(
+          "onMoodSaved callback is missing. Check App.jsx."
         );
       }
 
-      // --------------------------------
-      // SHOW MOOD IMMEDIATELY
-      // --------------------------------
-
-      const newMood = {
-        id:
-          data.mood?.id ||
-          Date.now(),
-
-        mood: moodToSave,
-
-        note: noteToSave,
-
-        source: "mood",
-
-        confidence: null,
-
-        created_at:
-          data.mood?.created_at ||
-          new Date().toISOString(),
-      };
-
-      setSavedMoods(
-        (previous) => [
-          newMood,
-          ...previous,
-        ]
-      );
-
-      // --------------------------------
-      // NOTIFY OTHER PAGES
-      // --------------------------------
-
-      window.dispatchEvent(
-        new CustomEvent(
-          "moodUpdated",
-          {
-            detail: {
-              firebase_uid:
-                user.uid,
-
-              mood: moodToSave,
-
-              note: noteToSave,
-            },
-          }
-        )
-      );
-
-      // --------------------------------
       // CLEAR FORM
-      // --------------------------------
-
       setSelectedMood("");
       setNote("");
 
       setMessage(
-        "Your mood has been saved 💙"
+        "Mood saved successfully! Opening AI Wellness 💙"
       );
 
     } catch (error) {
-      console.error(
-        "SAVE MOOD ERROR:",
-        error
-      );
+      console.error("SAVE MOOD ERROR:", error);
 
       setMessage(
-        "Could not save your mood. Please try again."
+        error.message || "Could not save your mood. Please try again."
       );
     } finally {
       setLoading(false);
     }
   };
 
-  // --------------------------------
   // GET MOOD DETAILS
-  // --------------------------------
-
   const getMoodDetails = (mood) => {
-    const foundMood =
+    return (
       moods.find(
         (item) =>
           item.name.toLowerCase() ===
           String(mood).toLowerCase()
-      );
-
-    return (
-      foundMood || {
+      ) || {
         name: mood,
         emoji: "💙",
         color: "#3b82f6",
@@ -287,216 +194,109 @@ function MoodTracker() {
     );
   };
 
-  // --------------------------------
-  // GET MOOD EMOJI
-  // --------------------------------
-
-  const getMoodEmoji = (mood) => {
-    return getMoodDetails(
-      mood
-    ).emoji;
-  };
-
-  // --------------------------------
-  // UI
-  // --------------------------------
-
   return (
     <div className="mood-page">
 
-      {/* HEADER */}
-
       <div className="mood-header">
-
-        <h2>
-          How are you feeling today? 💙
-        </h2>
-
-        <p>
-          Take a moment to check in
-          with yourself.
-        </p>
-
+        <h2>How are you feeling today? 💙</h2>
+        <p>Take a moment to check in with yourself.</p>
       </div>
-
-      {/* MOOD CARD */}
 
       <div className="mood-card">
 
-        <h3>
-          Select your mood
-        </h3>
-
-        {/* MOOD OPTIONS */}
+        <h3>Select your mood</h3>
 
         <div className="mood-options">
-
           {moods.map((item) => (
-
             <button
               key={item.name}
               type="button"
-
               className={
-                selectedMood ===
-                item.name
+                selectedMood === item.name
                   ? "mood-option selected"
                   : "mood-option"
               }
-
               style={{
-                "--mood-color":
-                  item.color,
+                "--mood-color": item.color,
               }}
-
-              onClick={() =>
-                setSelectedMood(
-                  item.name
-                )
-              }
+              onClick={() => setSelectedMood(item.name)}
             >
-
               <span className="mood-emoji">
                 {item.emoji}
               </span>
 
-              <span>
-                {item.name}
-              </span>
-
+              <span>{item.name}</span>
             </button>
-
           ))}
-
         </div>
 
-        {/* NOTE */}
-
         <div className="mood-note">
-
-          <label>
-            Add a note
-          </label>
+          <label>Add a note</label>
 
           <textarea
             value={note}
-
-            onChange={(e) =>
-              setNote(
-                e.target.value
-              )
-            }
-
+            onChange={(e) => setNote(e.target.value)}
             placeholder="How was your day?"
-
             rows="4"
           />
-
         </div>
-
-        {/* SAVE BUTTON */}
 
         <button
           type="button"
-
           className="save-mood-button"
-
           onClick={saveMood}
-
           disabled={loading}
         >
-
-          {loading
-            ? "Saving..."
-            : "Save Mood 💙"}
-
+          {loading ? "Saving..." : "Save Mood 💙"}
         </button>
 
-        {/* MESSAGE */}
-
         {message && (
-
           <p className="mood-message">
             {message}
           </p>
-
         )}
 
-        {/* PREVIOUS MOODS */}
-
         {savedMoods.length > 0 && (
-
           <div className="previous-moods">
 
-            <h3>
-              Your Previous Moods
-            </h3>
+            <h3>Your Previous Moods</h3>
 
-            {savedMoods.map(
-              (item) => {
+            {savedMoods.map((item) => {
+              const moodDetails = getMoodDetails(item.mood);
 
-                const moodDetails =
-                  getMoodDetails(
-                    item.mood
-                  );
+              return (
+                <div
+                  className="previous-mood-item"
+                  key={item.id}
+                  style={{
+                    "--mood-color": moodDetails.color,
+                  }}
+                >
+                  <div>
+                    <strong>
+                      {moodDetails.emoji} {item.mood}
+                    </strong>
 
-                return (
-
-                  <div
-                    className="previous-mood-item"
-
-                    key={item.id}
-
-                    style={{
-                      "--mood-color":
-                        moodDetails.color,
-                    }}
-                  >
-
-                    <div>
-
-                      <strong>
-
-                        {moodDetails.emoji}{" "}
-
-                        {item.mood}
-
-                      </strong>
-
-                      {item.note && (
-
-                        <p>
-                          {item.note}
-                        </p>
-
-                      )}
-
-                    </div>
-
-                    <small>
-
-                      {item.created_at
-                        ? new Date(
-                            item.created_at
-                          ).toLocaleString(
-                            "en-IN"
-                          )
-                        : ""}
-
-                    </small>
-
+                    {item.note && (
+                      <p>{item.note}</p>
+                    )}
                   </div>
 
-                );
-              }
-            )}
+                  <small>
+                    {item.created_at
+                      ? new Date(
+                          item.created_at
+                        ).toLocaleString("en-IN")
+                      : ""}
+                  </small>
+                </div>
+              );
+            })}
 
           </div>
-
         )}
 
       </div>
-
     </div>
   );
 }

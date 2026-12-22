@@ -251,7 +251,7 @@ function Chatbot({ onEmergency }) {
 
 
       // -----------------------------------------
-      // KEEP INPUT READY
+      // KEEP INPUT READY (Send request to Flask backend)
       // -----------------------------------------
 
       setTimeout(() => {
@@ -291,6 +291,7 @@ function Chatbot({ onEmergency }) {
         ) {
 
           throw new Error(
+            data.details ||
             data.error ||
             "Backend error"
           );
@@ -298,7 +299,7 @@ function Chatbot({ onEmergency }) {
 
 
         // -----------------------------------------
-        // SHOW AI RESPONSE
+        // SHOW AI RESPONSE (Receive backend response)
         // -----------------------------------------
 
         const assistantMessage = {
@@ -339,7 +340,9 @@ function Chatbot({ onEmergency }) {
           {
             role: "assistant",
             content:
-              "I'm having trouble connecting to MindCare AI. Please make sure the Flask backend is running.",
+              error instanceof TypeError
+                ? "I can't reach the Flask backend. Please make sure it is running on port 5000."
+                : `The backend returned an error: ${error.message}`,
             type: "error"
           }
         ]);

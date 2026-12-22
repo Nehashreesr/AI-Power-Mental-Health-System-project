@@ -39,18 +39,20 @@ function App() {
   const [page, setPage] = useState("dashboard");
 
   // =========================================
+  // LATEST SAVED MOOD
+  // =========================================
+
+  const [selectedMoodData, setSelectedMoodData] = useState(null);
+
+  // =========================================
   // PROFILE DATA
   // =========================================
 
   const [profile, setProfile] = useState(() => {
-
-    const savedProfile =
-      localStorage.getItem("mindcareProfile");
+    const savedProfile = localStorage.getItem("mindcareProfile");
 
     if (savedProfile) {
-
       try {
-
         const data = JSON.parse(savedProfile);
 
         return {
@@ -58,14 +60,8 @@ function App() {
           email: data.email || "user@example.com",
           photo: data.photo || ""
         };
-
       } catch (error) {
-
-        console.error(
-          "Error loading profile:",
-          error
-        );
-
+        console.error("Error loading profile:", error);
       }
     }
 
@@ -85,17 +81,12 @@ function App() {
   // =========================================
 
   useEffect(() => {
-
-    document.body.classList.toggle(
-      "dark-mode",
-      darkMode
-    );
+    document.body.classList.toggle("dark-mode", darkMode);
 
     localStorage.setItem(
       "mindcareTheme",
       darkMode ? "dark" : "light"
     );
-
   }, [darkMode]);
 
   // =========================================
@@ -103,19 +94,14 @@ function App() {
   // =========================================
 
   const loadProfile = () => {
-
-    const savedProfile =
-      localStorage.getItem("mindcareProfile");
+    const savedProfile = localStorage.getItem("mindcareProfile");
 
     if (!savedProfile) {
-
       setProfile(defaultProfile);
       return;
-
     }
 
     try {
-
       const data = JSON.parse(savedProfile);
 
       setProfile({
@@ -123,14 +109,8 @@ function App() {
         email: data.email || "user@example.com",
         photo: data.photo || ""
       });
-
     } catch (error) {
-
-      console.error(
-        "Error loading profile:",
-        error
-      );
-
+      console.error("Error loading profile:", error);
     }
   };
 
@@ -139,25 +119,17 @@ function App() {
   // =========================================
 
   useEffect(() => {
-
     loadProfile();
 
     const handleProfileUpdate = (event) => {
-
       if (event.detail) {
-
         setProfile({
           name: event.detail.name || "User",
-          email:
-            event.detail.email ||
-            "user@example.com",
+          email: event.detail.email || "user@example.com",
           photo: event.detail.photo || ""
         });
-
       } else {
-
         loadProfile();
-
       }
     };
 
@@ -166,25 +138,16 @@ function App() {
       handleProfileUpdate
     );
 
-    window.addEventListener(
-      "storage",
-      loadProfile
-    );
+    window.addEventListener("storage", loadProfile);
 
     return () => {
-
       window.removeEventListener(
         "mindcareProfileUpdated",
         handleProfileUpdate
       );
 
-      window.removeEventListener(
-        "storage",
-        loadProfile
-      );
-
+      window.removeEventListener("storage", loadProfile);
     };
-
   }, []);
 
   // =========================================
@@ -192,52 +155,26 @@ function App() {
   // =========================================
 
   const handleLogin = (user) => {
-
-    localStorage.setItem(
-      "mindcareLoggedIn",
-      "true"
-    );
+    localStorage.setItem("mindcareLoggedIn", "true");
 
     if (user) {
-
       const existingProfile =
-        localStorage.getItem(
-          "mindcareProfile"
-        );
+        localStorage.getItem("mindcareProfile");
 
       let oldProfile = {};
 
       if (existingProfile) {
-
         try {
-
-          oldProfile =
-            JSON.parse(existingProfile);
-
+          oldProfile = JSON.parse(existingProfile);
         } catch {
-
           oldProfile = {};
-
         }
       }
 
       const updatedProfile = {
-
-        name:
-          user.displayName ||
-          oldProfile.name ||
-          "User",
-
-        email:
-          user.email ||
-          oldProfile.email ||
-          "user@example.com",
-
-        photo:
-          user.photoURL ||
-          oldProfile.photo ||
-          ""
-
+        name: user.displayName || oldProfile.name || "User",
+        email: user.email || oldProfile.email || "user@example.com",
+        photo: user.photoURL || oldProfile.photo || ""
       };
 
       localStorage.setItem(
@@ -248,19 +185,14 @@ function App() {
       setProfile(updatedProfile);
 
       window.dispatchEvent(
-        new CustomEvent(
-          "mindcareProfileUpdated",
-          {
-            detail: updatedProfile
-          }
-        )
+        new CustomEvent("mindcareProfileUpdated", {
+          detail: updatedProfile
+        })
       );
-
     }
 
     setIsLoggedIn(true);
     setPage("dashboard");
-
   };
 
   // =========================================
@@ -268,27 +200,17 @@ function App() {
   // =========================================
 
   const handleLogout = async () => {
-
     try {
-
       await signOut(auth);
-
     } catch (error) {
-
-      console.error(
-        "Logout error:",
-        error
-      );
-
+      console.error("Logout error:", error);
     }
 
-    localStorage.removeItem(
-      "mindcareLoggedIn"
-    );
+    localStorage.removeItem("mindcareLoggedIn");
 
     setIsLoggedIn(false);
     setPage("dashboard");
-
+    setSelectedMoodData(null);
   };
 
   // =========================================
@@ -296,25 +218,26 @@ function App() {
   // =========================================
 
   const toggleTheme = () => {
+    setDarkMode((previousMode) => !previousMode);
+  };
 
-    setDarkMode(
-      (previousMode) => !previousMode
-    );
+  // =========================================
+  // MOOD SAVED - NAVIGATE TO AI WELLNESS
+  // =========================================
 
+  const handleMoodSaved = (moodData) => {
+    setSelectedMoodData(moodData);
+
+    // Automatically open AI Wellness
+    setPage("wellness");
   };
 
   // =========================================
   // SIDEBAR BUTTON
   // =========================================
 
-  const SideButton = ({
-    icon,
-    text,
-    pageName
-  }) => {
-
+  const SideButton = ({ icon, text, pageName }) => {
     return (
-
       <button
         type="button"
         className={
@@ -322,23 +245,15 @@ function App() {
             ? "side-button active"
             : "side-button"
         }
-        onClick={() =>
-          setPage(pageName)
-        }
+        onClick={() => setPage(pageName)}
       >
-
         <span className="side-button-icon">
           {icon}
         </span>
 
-        <span>
-          {text}
-        </span>
-
+        <span>{text}</span>
       </button>
-
     );
-
   };
 
   // =========================================
@@ -346,21 +261,11 @@ function App() {
   // =========================================
 
   const getProfileInitial = () => {
-
-    if (
-      !profile.name ||
-      !profile.name.trim()
-    ) {
-
+    if (!profile.name || !profile.name.trim()) {
       return "U";
-
     }
 
-    return profile.name
-      .trim()
-      .charAt(0)
-      .toUpperCase();
-
+    return profile.name.trim().charAt(0).toUpperCase();
   };
 
   // =========================================
@@ -368,13 +273,9 @@ function App() {
   // =========================================
 
   if (!isLoggedIn) {
-
     return (
-      <Login
-        onLogin={handleLogin}
-      />
+      <Login onLogin={handleLogin} />
     );
-
   }
 
   // =========================================
@@ -382,7 +283,6 @@ function App() {
   // =========================================
 
   return (
-
     <div
       className={
         darkMode
@@ -391,31 +291,23 @@ function App() {
       }
     >
 
-      {/* =====================================
-          SIDEBAR
-      ===================================== */}
+      {/* SIDEBAR */}
 
       <aside className="sidebar">
 
-        {/* =====================================
-            LOGO
-        ===================================== */}
+        {/* LOGO */}
 
         <div className="sidebar-logo">
           🧠
         </div>
 
-        <h1>
-          MindCare AI
-        </h1>
+        <h1>MindCare AI</h1>
 
         <p className="sidebar-subtitle">
           Wellness Companion
         </p>
 
-        {/* =====================================
-            PROFILE
-        ===================================== */}
+        {/* PROFILE */}
 
         <button
           type="button"
@@ -424,48 +316,29 @@ function App() {
               ? "sidebar-profile active"
               : "sidebar-profile"
           }
-          onClick={() =>
-            setPage("profile")
-          }
+          onClick={() => setPage("profile")}
         >
 
-          {/* PROFILE CIRCLE */}
-
           <div className="sidebar-profile-avatar">
-
             {profile.photo ? (
-
               <img
                 src={profile.photo}
                 alt="Profile"
               />
-
             ) : (
-
               <span>
                 {getProfileInitial()}
               </span>
-
             )}
-
           </div>
-
-          {/* PROFILE INFORMATION */}
 
           <div className="sidebar-profile-text">
-
             <strong>
-              {profile.name ||
-                "Your Profile"}
+              {profile.name || "Your Profile"}
             </strong>
 
-            <small>
-              My Profile
-            </small>
-
+            <small>My Profile</small>
           </div>
-
-          {/* ARROW */}
 
           <span className="sidebar-profile-arrow">
             ›
@@ -473,16 +346,11 @@ function App() {
 
         </button>
 
-        {/* =====================================
-            SCROLLABLE SIDEBAR AREA
-            MENU + SETTINGS
-        ===================================== */}
+        {/* SCROLLABLE SIDEBAR AREA */}
 
         <div className="sidebar-scroll-area">
 
-          {/* =====================================
-              MENU
-          ===================================== */}
+          {/* MENU */}
 
           <div className="sidebar-menu">
 
@@ -522,8 +390,6 @@ function App() {
               pageName="wellness"
             />
 
-            {/* SAFETY SUPPORT */}
-
             <SideButton
               icon="🛡️"
               text="Safety Support"
@@ -532,10 +398,7 @@ function App() {
 
           </div>
 
-          {/* =====================================
-              SETTINGS
-              NOW INSIDE SCROLL AREA
-          ===================================== */}
+          {/* SETTINGS */}
 
           <div className="sidebar-settings">
 
@@ -546,18 +409,14 @@ function App() {
                   ? "side-button settings-button active"
                   : "side-button settings-button"
               }
-              onClick={() =>
-                setPage("settings")
-              }
+              onClick={() => setPage("settings")}
             >
 
               <span className="side-button-icon">
                 ⚙️
               </span>
 
-              <span>
-                Settings
-              </span>
+              <span>Settings</span>
 
             </button>
 
@@ -565,26 +424,19 @@ function App() {
 
         </div>
 
-        {/* =====================================
-            SIDEBAR BOTTOM
-            STAYS AT BOTTOM
-        ===================================== */}
+        {/* SIDEBAR BOTTOM */}
 
         <div className="sidebar-bottom">
-
           <p>
             💙 Take care of your mind,
             <br />
             one day at a time.
           </p>
-
         </div>
 
       </aside>
 
-      {/* =====================================
-          MAIN CONTENT
-      ===================================== */}
+      {/* MAIN CONTENT */}
 
       <main className="dashboard-content">
 
@@ -597,11 +449,17 @@ function App() {
         )}
 
         {page === "chat" && (
-          <Chatbot onEmergency={() => setPage("safety")}/>
+          <Chatbot
+            onEmergency={() => setPage("safety")}
+          />
         )}
 
+        {/* MOOD TRACKER */}
+
         {page === "mood" && (
-          <MoodTracker />
+          <MoodTracker
+            onMoodSaved={handleMoodSaved}
+          />
         )}
 
         {page === "analytics" && (
@@ -612,17 +470,19 @@ function App() {
           <VoiceEmotion />
         )}
 
+        {/* AI WELLNESS RECEIVES SAVED MOOD */}
+
         {page === "wellness" && (
-          <AIWellness />
+          <AIWellness
+            moodData={selectedMoodData}
+          />
         )}
 
         {/* SAFETY SUPPORT */}
 
         {page === "safety" && (
           <SafetySupport
-            onBackToChat={() =>
-              setPage("chat")
-            }
+            onBackToChat={() => setPage("chat")}
           />
         )}
 
@@ -637,9 +497,7 @@ function App() {
       </main>
 
     </div>
-
   );
 }
 
 export default App;
-

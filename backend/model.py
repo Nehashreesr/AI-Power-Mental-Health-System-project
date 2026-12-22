@@ -1,4 +1,3 @@
-
 import json
 import threading
 import urllib.request
@@ -100,7 +99,7 @@ def generate_response(user_message, chat_history=None):
         "keep_alive": OLLAMA_KEEP_ALIVE,
         "options": {
             "temperature": 0.6,
-            "num_predict": 180
+            "num_predict": 120
         }
     }
 

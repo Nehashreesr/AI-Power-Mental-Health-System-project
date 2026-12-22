@@ -1,215 +1,174 @@
 # MindCare AI
 
-## AI-Powered Mental Health Monitoring & Wellness System
+A web-based mental wellness app for tracking mood, seeing emotional patterns, chatting with an AI wellness companion and getting general wellness suggestions. Built as a final-year engineering project.
 
-MindCare AI is a web-based, non-medical wellness platform designed to help users monitor their mood, understand emotional patterns, interact with an AI wellness chatbot, and receive general wellness recommendations.
-
-> **Disclaimer:** MindCare AI is a general wellness and emotional-support project. It is not a medical service, does not provide medical diagnosis or treatment, and should not replace professional care.
-
----
+> **Disclaimer:** MindCare AI is not a medical service. It does not diagnose or treat any condition and does not replace professional care. If you are in immediate danger, contact your local emergency number or a trusted person.
 
 ## Features
 
-### 🔐 User Authentication
-- Email and password authentication
-- Google Sign-In
-- Firebase Authentication
+- **Authentication:** email/password and Google Sign-In through Firebase.
+- **AI chatbot:** runs on a local LLM (Llama 3.2 3B via Ollama), with voice input, text-to-speech and saved chat history.
+- **Crisis keyword check:** matching messages get a fixed safety reply instead of a model response.
+- **Mood tracker and analytics:** log moods with notes and view patterns.
+- **Voice emotion detection:** record in the browser and get an estimated emotion with a confidence score.
+- **AI Wellness:** activity, exercise and music suggestions based on recent mood.
+- **Safety support:** emergency information and a trusted contact you can message on WhatsApp.
+- **Profile and settings:** profile details and notification preferences.
 
-### 💬 AI Wellness Chatbot
-- AI-powered conversational support
-- Quick prompts
-- Voice input
-- Text-to-speech responses
-- Basic safety and crisis keyword detection
+## Technologies used
 
-### 😊 Mood Tracker
-- Record daily moods
-- Add optional mood notes
-- Store mood history
-- Track mood source and confidence
+| Area           | Technology                               | Used for                            |
+| -------------- | ---------------------------------------- | ----------------------------------- |
+| Frontend       | React 18, JavaScript, CSS                | User interface                      |
+|                | Vite 5                                   | Development server and build        |
+|                | Recharts                                 | Charts                              |
+| Browser APIs   | Web Speech API                           | Voice input and text-to-speech      |
+|                | Web Audio API                            | Preparing recordings as WAV         |
+| Backend        | Python, Flask                            | REST API                            |
+|                | Flask-CORS                               | Cross-origin requests               |
+| Authentication | Firebase Authentication                  | Email and Google sign-in            |
+| Database       | PostgreSQL (Neon or local)               | Users, moods and chat history       |
+|                | psycopg2                                 | Database driver and connection pool |
+| AI chat        | Ollama, Llama 3.2 3B                     | Local chatbot replies               |
+| Voice emotion  | Hugging Face Transformers, PyTorch       | Running the model                   |
+|                | HuBERT (`superb/hubert-large-superb-er`) | Emotion classification              |
+|                | librosa, NumPy                           | Audio loading and cleanup           |
+| Configuration  | python-dotenv                            | Loading `.env`                      |
+| Messaging      | WhatsApp click-to-chat links             | Contacting the trusted person       |
 
-### 📊 Mood Analytics
-- View recorded mood information
-- Analyze mood patterns
-- Display mood data visually
+## Architecture
 
-### 🎙️ Voice Emotion Detection
-- Record voice through the browser
-- Analyze voice emotion
-- Display predicted emotion
-- Display prediction confidence
-- Store voice emotion results as mood entries
+```mermaid
+flowchart LR
+    U[Browser: React + Vite] -->|REST| F[Flask API :5000]
+    U --> A[Firebase Auth]
+    F --> P[(PostgreSQL)]
+    F --> O[Ollama :11434]
+    F --> H[HuBERT emotion model]
+```
 
-### 🌱 AI Wellness
-- Mood-based wellness recommendations
-- Suggested activities
-- Exercise suggestions
-- Music recommendations
+## Project structure
 
-### 🛡️ Safety Support
-- Emergency support information
-- Trusted contact feature
-- WhatsApp messaging support
+```
+MindCare-AI/
+├── backend/
+│   ├── app.py                   # API routes
+│   ├── model.py                 # Ollama chat
+│   ├── voice_emotion.py         # Voice emotion model
+│   ├── safety.py                # Crisis keyword check
+│   ├── database.py              # PostgreSQL connection pool
+│   └── performance_indexes.sql
+└── frontend/
+    └── src/                     # React components
+```
 
-### 👤 Profile & Settings
-- Update profile name
-- Upload profile photo
-- Notification preferences
-- Privacy information
-- Application information
+## Getting started
 
-### 🗄️ PostgreSQL Database
-- User profiles
-- Mood entries
-- Chat history
-- Trusted contacts
-- Notification settings
+### Prerequisites
 
-  ## AI & Machine Learning
+- Python 3 and Node.js 18 or later
+- A PostgreSQL database
+- [Ollama](https://ollama.com)
+- A Firebase project with Email/Password and Google sign-in enabled
 
-MindCare AI uses Hugging Face technologies for its AI and machine learning features.
+### 1. Chat model
 
-### Hugging Face
+```bash
+ollama pull llama3.2:3b
+```
 
-Hugging Face is used for:
+### 2. Database
 
-- AI-powered chatbot responses
-- Voice emotion recognition
-- Machine learning model integration
-- AI model inference
+Create these tables:
 
-### Hugging Face API
+```sql
+CREATE TABLE users (
+    id SERIAL PRIMARY KEY,
+    firebase_uid TEXT UNIQUE NOT NULL,
+    name TEXT,
+    email TEXT,
+    photo_url TEXT,
+    trusted_contact TEXT,
+    notifications_enabled BOOLEAN DEFAULT TRUE,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
 
-The Flask backend communicates with Hugging Face to access AI model capabilities.
+CREATE TABLE mood_entries (
+    id SERIAL PRIMARY KEY,
+    firebase_uid TEXT NOT NULL,
+    mood TEXT NOT NULL,
+    note TEXT,
+    source TEXT,
+    confidence REAL,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
 
-The Hugging Face API is authenticated using a **Hugging Face Access Token (`HF_TOKEN`)** stored securely in the backend `.env` file.
+CREATE TABLE chat_messages (
+    id SERIAL PRIMARY KEY,
+    firebase_uid TEXT NOT NULL,
+    role TEXT NOT NULL,
+    content TEXT NOT NULL,
+    message_type TEXT,
+    created_at TIMESTAMPTZ DEFAULT NOW()
+);
+```
 
-HF_TOKEN=your_huggingface_access_token
+Optionally, run `backend/performance_indexes.sql` afterwards.
 
----
+### 3. Backend
 
-## Technology Stack
+```bash
+cd backend
+python -m venv venv
+venv\Scripts\activate          # Windows
+# source venv/bin/activate     # macOS / Linux
+pip install -r requirements.txt psycopg2-binary python-dotenv librosa numpy
+```
 
-### Frontend
-- React.js
-- Vite
-- JavaScript
-- HTML5
-- CSS3
-- Recharts
-- Framer Motion
-- React Icons
+Create `backend/.env`:
 
-### Backend
-- Python
-- Flask
-- Flask-CORS
-- REST API
+```
+DATABASE_URL=postgresql://user:password@host:5432/dbname
+```
 
-### Authentication
-- Firebase Authentication
-- Email/Password Authentication
-- Google Authentication
+```bash
+python app.py
+```
 
-### Database
-- PostgreSQL
-- Neon PostgreSQL
+The API runs at `http://127.0.0.1:5000`. The voice model downloads on first run.
 
-### AI & Machine Learning
-- Hugging Face
-- Hugging Face API
-- Voice Emotion Recognition
-- `superb/hubert-large-superb-er`
+### 4. Frontend
 
+Put your Firebase web config in `frontend/src/firebase.js`, then:
 
-## System Architecture
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-```text
-                    ┌──────────────────────┐
-                    │        User          │
-                    │     Web Browser      │
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │   React + Vite       │
-                    │      Frontend        │
-                    └──────────┬───────────┘
-                               │
-                          REST API
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │   Flask Backend      │
-                    │       Python         │
-                    └──────┬────────┬──────┘
-                           │        │
-                ┌──────────┘        └──────────┐
-                ▼                              ▼
-       ┌─────────────────┐            ┌─────────────────┐
-       │   PostgreSQL    │            │  Hugging Face   │
-       │      Neon       │            │    AI / ML      │
-       └─────────────────┘            └─────────────────┘
-                ▲
-                │
-       ┌────────┴────────┐
-       │     Firebase    │
-       │  Authentication │
-       └─────────────────┘
+Open the URL Vite prints (usually `http://localhost:5173`).
 
-## How the Application Works
-1. User Login
+## Main API endpoints
 
-The user signs in using Firebase Authentication.
+| Method           | Endpoint                       | Purpose                                 |
+| ---------------- | ------------------------------ | --------------------------------------- |
+| GET              | `/health`, `/test-db`          | Status checks                           |
+| POST             | `/users`                       | Create or update a user                 |
+| GET              | `/users/<uid>`                 | Get a profile                           |
+| GET, PUT, DELETE | `/users/<uid>/trusted-contact` | Trusted contact                         |
+| GET, PUT         | `/users/<uid>/notifications`   | Notification setting                    |
+| POST             | `/moods`                       | Save a mood                             |
+| GET, DELETE      | `/moods/<uid>`                 | Mood history                            |
+| POST             | `/chat`                        | Get a chatbot reply                     |
+| POST             | `/chat/history`                | Save a message                          |
+| GET, DELETE      | `/chat/history/<uid>`          | Chat history                            |
+| POST             | `/predict-voice`               | Voice emotion (multipart field `audio`) |
 
-2. User Profile
+## Limitations
 
-After authentication, the user's basic profile information is synchronized with the PostgreSQL database.
-
-3. Mood Tracking
-
-The user selects a mood and can optionally add a note.
-
-The mood information is stored in PostgreSQL.
-
-4. Mood Analytics
-
-Stored mood entries are retrieved from PostgreSQL and displayed in the analytics section.
-
-5. AI Chatbot
-
-The frontend sends the user's message to the Flask backend.
-
-The backend performs safety checking and communicates with the AI service to generate a general wellness response.
-
-6. Voice Emotion Detection
-
-The browser records the user's voice and sends the audio to the Flask backend.
-
-The voice emotion model predicts an emotion and confidence value.
-
-The result can then be stored as a mood entry.
-
-7. AI Wellness
-
-The AI Wellness section uses recent mood information to provide general wellness activities and recommendations.
-
-8. Safety Support
-
-The Safety Support section provides general emergency information and allows users to configure a trusted contact for messaging support.
-
-Project Status
-
-## Completed
-
-MindCare AI was developed as a final-year engineering project to demonstrate the integration of:
-
-Frontend development
-Backend API development
-Firebase Authentication
-PostgreSQL database management
-Artificial Intelligence
-Machine Learning
-Voice Emotion Recognition
-Data Visualization
-Wellness-oriented user features
+- The API does not verify Firebase ID tokens, so anyone who can reach it and knows a user ID can read or delete that user's data. Use it for local demos only.
+- The server runs with debug mode on and listens on all network interfaces.
+- The crisis check is keyword-based and will miss some messages.
+- Voice emotion results are estimates and can be wrong.
+- The backend URL is hard-coded in the frontend components.

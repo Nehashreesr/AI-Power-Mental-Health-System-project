@@ -1,25 +1,18 @@
+
 import React, {
   useRef,
   useState
 } from "react";
 
 import "./App.css";
-
 import { auth } from "./firebase";
 
-const API_URL =
-  "http://127.0.0.1:5000";
+const API_URL = "http://127.0.0.1:5000";
 
 // =========================================
-// WELLNESS INDICATOR (low mood / stress-anxiety signs)
+// WELLNESS INDICATOR
 // =========================================
-/*
- The voice model detects Happy, Neutral, Sad and Angry.
- It cannot diagnose depression or anxiety, so this gives a
- wellness INDICATOR: it looks at the current result and at
- the user's last few voice check-ins and flags patterns of
- low mood (depression-related) or tension (stress/anxiety-related).
-*/
+
 const VOICE_HISTORY_LIMIT = 10;
 const VOICE_WINDOW = 5;
 
@@ -33,6 +26,7 @@ const loadVoiceHistory = (uid) => {
   try {
     const raw = localStorage.getItem(voiceHistoryKey(uid));
     const list = raw ? JSON.parse(raw) : [];
+
     return Array.isArray(list) ? list : [];
   } catch {
     return [];
@@ -41,36 +35,52 @@ const loadVoiceHistory = (uid) => {
 
 const addToVoiceHistory = (uid, emotion, confidence) => {
   const list = loadVoiceHistory(uid);
-  list.push({ emotion, confidence, time: Date.now() });
+
+  list.push({
+    emotion,
+    confidence,
+    time: Date.now()
+  });
+
   const trimmed = list.slice(-VOICE_HISTORY_LIMIT);
+
   try {
     localStorage.setItem(
       voiceHistoryKey(uid),
       JSON.stringify(trimmed)
     );
   } catch {
-    // Storage full or blocked: the indicator still works for this result.
+    // Storage full or blocked.
   }
+
   return trimmed;
 };
 
 const analyzeWellness = (emotion, confidence, history) => {
   const recent = history.slice(-VOICE_WINDOW);
+
   const sadCount = recent.filter((item) =>
     LOW_MOOD_EMOTIONS.includes(item.emotion)
   ).length;
+
   const tenseCount = recent.filter((item) =>
     TENSION_EMOTIONS.includes(item.emotion)
   ).length;
+
   const distressCount = sadCount + tenseCount;
 
   const currentLow = LOW_MOOD_EMOTIONS.includes(emotion);
   const currentTense = TENSION_EMOTIONS.includes(emotion);
+
   const strong = Number(confidence) >= 0.5;
 
-  // What kind of signs dominate?
   let kind = "none";
-  if (sadCount > 0 && tenseCount > 0 && Math.abs(sadCount - tenseCount) <= 1) {
+
+  if (
+    sadCount > 0 &&
+    tenseCount > 0 &&
+    Math.abs(sadCount - tenseCount) <= 1
+  ) {
     kind = "mixed";
   } else if (sadCount >= tenseCount && sadCount > 0) {
     kind = "low";
@@ -90,7 +100,7 @@ const analyzeWellness = (emotion, confidence, history) => {
     mixed: "Your voice shows both sadness and tension."
   };
 
-  // HIGH: most recent check-ins show distress
+  // HIGH LEVEL
   if (recent.length >= VOICE_WINDOW && distressCount >= 4) {
     return {
       level: "high",
@@ -107,7 +117,7 @@ const analyzeWellness = (emotion, confidence, history) => {
     };
   }
 
-  // MODERATE: repeated signs
+  // MODERATE LEVEL
   if (sadCount >= 3 || tenseCount >= 3) {
     return {
       level: "moderate",
@@ -124,9 +134,10 @@ const analyzeWellness = (emotion, confidence, history) => {
     };
   }
 
-  // MILD: this recording alone
+  // MILD LEVEL
   if ((currentLow || currentTense) && strong) {
     const single = currentLow ? "low" : "tense";
+
     return {
       level: "mild",
       levelLabel: "Mild",
@@ -156,719 +167,409 @@ const analyzeWellness = (emotion, confidence, history) => {
 
 function VoiceEmotion() {
 
-  const [recording, setRecording] =
-    useState(false);
+  const [recording, setRecording] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [emotion, setEmotion] = useState("");
+  const [confidence, setConfidence] = useState(null);
+  const [error, setError] = useState("");
+  const [wellness, setWellness] = useState(null);
 
-  const [loading, setLoading] =
-    useState(false);
-
-  const [emotion, setEmotion] =
-    useState("");
-
-  const [confidence, setConfidence] =
-    useState(null);
-
-  const [error, setError] =
-    useState("");
-  const [wellness, setWellness] =
-    useState(null);
-
-  const streamRef =
-    useRef(null);
-
-  const audioContextRef =
-    useRef(null);
-
-  const processorRef =
-    useRef(null);
-
-  const sourceRef =
-    useRef(null);
-
-  const audioDataRef =
-    useRef([]);
+  const streamRef = useRef(null);
+  const audioContextRef = useRef(null);
+  const processorRef = useRef(null);
+  const sourceRef = useRef(null);
+  const audioDataRef = useRef([]);
 
   // =========================================
   // START RECORDING
   // =========================================
 
-  const startRecording =
-    async () => {
+  const startRecording = async () => {
+    try {
+      setError("");
+      setEmotion("");
+      setConfidence(null);
+      setWellness(null);
 
-      try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: true
+      });
 
-        setError("");
-        setEmotion("");
-        setConfidence(null);
-        setWellness(null);
+      streamRef.current = stream;
 
-        const stream =
-          await navigator.mediaDevices.getUserMedia(
-            {
-              audio: true
-            }
-          );
+      const AudioContext =
+        window.AudioContext || window.webkitAudioContext;
 
-        streamRef.current =
-          stream;
+      const audioContext = new AudioContext();
 
-        const AudioContext =
-          window.AudioContext ||
-          window.webkitAudioContext;
+      audioContextRef.current = audioContext;
 
-        const audioContext =
-          new AudioContext();
+      const source =
+        audioContext.createMediaStreamSource(stream);
 
-        audioContextRef.current =
-          audioContext;
+      sourceRef.current = source;
 
-        const source =
-          audioContext.createMediaStreamSource(
-            stream
-          );
+      const processor =
+        audioContext.createScriptProcessor(4096, 1, 1);
 
-        sourceRef.current =
-          source;
+      processorRef.current = processor;
 
-        const processor =
-          audioContext.createScriptProcessor(
-            4096,
-            1,
-            1
-          );
+      audioDataRef.current = [];
 
-        processorRef.current =
-          processor;
+      processor.onaudioprocess = (event) => {
+        const input = event.inputBuffer.getChannelData(0);
 
-        audioDataRef.current =
-          [];
-
-        processor.onaudioprocess =
-          (event) => {
-
-            const input =
-              event.inputBuffer
-                .getChannelData(0);
-
-            audioDataRef.current.push(
-              new Float32Array(input)
-            );
-          };
-
-        source.connect(
-          processor
+        audioDataRef.current.push(
+          new Float32Array(input)
         );
+      };
 
-        processor.connect(
-          audioContext.destination
-        );
+      source.connect(processor);
+      processor.connect(audioContext.destination);
 
-        setRecording(true);
+      setRecording(true);
 
-        console.log(
-          "Recording started"
-        );
+      console.log("Recording started");
 
-      } catch (err) {
+    } catch (err) {
+      console.error("Microphone error:", err);
 
-        console.error(
-          "Microphone error:",
-          err
-        );
-
-        setError(
-          "Microphone permission is required. Please allow microphone access."
-        );
-      }
-    };
+      setError(
+        "Microphone permission is required. Please allow microphone access."
+      );
+    }
+  };
 
   // =========================================
   // STOP RECORDING
   // =========================================
 
-  const stopRecording =
-    async () => {
+  const stopRecording = async () => {
+    try {
+      setRecording(false);
 
-      try {
+      if (processorRef.current) {
+        processorRef.current.disconnect();
+        processorRef.current.onaudioprocess = null;
+      }
 
-        setRecording(false);
+      if (sourceRef.current) {
+        sourceRef.current.disconnect();
+      }
 
-        // Stop processor
-        if (
-          processorRef.current
-        ) {
-
-          processorRef.current.disconnect();
-
-          processorRef.current.onaudioprocess =
-            null;
-        }
-
-        // Stop source
-        if (
-          sourceRef.current
-        ) {
-
-          sourceRef.current.disconnect();
-        }
-
-        // Stop microphone
-        if (
-          streamRef.current
-        ) {
-
-          streamRef.current
-            .getTracks()
-            .forEach(
-              (track) =>
-                track.stop()
-            );
-        }
-
-        if (
-          !audioContextRef.current
-        ) {
-
-          throw new Error(
-            "Audio context is not available."
-          );
-        }
-
-        const sampleRate =
-          audioContextRef.current
-            .sampleRate;
-
-        const audioBlob =
-          createWavBlob(
-            audioDataRef.current,
-            sampleRate
-          );
-
-        console.log(
-          "WAV created:",
-          audioBlob.size,
-          "bytes"
-        );
-
-        // Close audio context
-        try {
-
-          await audioContextRef.current.close();
-
-        } catch (closeError) {
-
-          console.log(
-            "Audio context close:",
-            closeError
-          );
-        }
-
-        audioContextRef.current =
-          null;
-
-        processorRef.current =
-          null;
-
-        sourceRef.current =
-          null;
-
-        streamRef.current =
-          null;
-
-        // Send audio for analysis
-        await sendAudio(
-          audioBlob
-        );
-
-      } catch (err) {
-
-        console.error(
-          "Stop recording error:",
-          err
-        );
-
-        setError(
-          err.message ||
-            "Could not process recording."
+      if (streamRef.current) {
+        streamRef.current.getTracks().forEach(
+          (track) => track.stop()
         );
       }
-    };
+
+      if (!audioContextRef.current) {
+        throw new Error("Audio context is not available.");
+      }
+
+      const sampleRate = audioContextRef.current.sampleRate;
+
+      const audioBlob = createWavBlob(
+        audioDataRef.current,
+        sampleRate
+      );
+
+      console.log(
+        "WAV created:",
+        audioBlob.size,
+        "bytes"
+      );
+
+      try {
+        await audioContextRef.current.close();
+      } catch (closeError) {
+        console.log("Audio context close:", closeError);
+      }
+
+      audioContextRef.current = null;
+      processorRef.current = null;
+      sourceRef.current = null;
+      streamRef.current = null;
+
+      await sendAudio(audioBlob);
+
+    } catch (err) {
+      console.error("Stop recording error:", err);
+
+      setError(
+        err.message || "Could not process recording."
+      );
+    }
+  };
 
   // =========================================
   // CREATE WAV FILE
   // =========================================
 
-  const createWavBlob =
-    (
-      audioChunks,
-      sampleRate
-    ) => {
+  const createWavBlob = (audioChunks, sampleRate) => {
 
-      let totalLength = 0;
+    let totalLength = 0;
 
-      audioChunks.forEach(
-        (chunk) => {
-          totalLength +=
-            chunk.length;
-        }
-      );
+    audioChunks.forEach((chunk) => {
+      totalLength += chunk.length;
+    });
 
-      const samples =
-        new Float32Array(
-          totalLength
-        );
+    const samples = new Float32Array(totalLength);
 
-      let offset = 0;
+    let offset = 0;
 
-      audioChunks.forEach(
-        (chunk) => {
+    audioChunks.forEach((chunk) => {
+      samples.set(chunk, offset);
+      offset += chunk.length;
+    });
 
-          samples.set(
-            chunk,
-            offset
-          );
+    const buffer = new ArrayBuffer(
+      44 + samples.length * 2
+    );
 
-          offset +=
-            chunk.length;
-        }
-      );
+    const view = new DataView(buffer);
 
-      const buffer =
-        new ArrayBuffer(
-          44 +
-          samples.length * 2
-        );
+    writeString(view, 0, "RIFF");
 
-      const view =
-        new DataView(buffer);
+    view.setUint32(
+      4,
+      36 + samples.length * 2,
+      true
+    );
 
-      writeString(
-        view,
-        0,
-        "RIFF"
-      );
+    writeString(view, 8, "WAVE");
+    writeString(view, 12, "fmt ");
 
-      view.setUint32(
-        4,
-        36 +
-          samples.length * 2,
-        true
-      );
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
 
-      writeString(
-        view,
-        8,
-        "WAVE"
-      );
+    writeString(view, 36, "data");
 
-      writeString(
-        view,
-        12,
-        "fmt "
-      );
+    view.setUint32(
+      40,
+      samples.length * 2,
+      true
+    );
 
-      view.setUint32(
-        16,
-        16,
-        true
-      );
+    floatTo16BitPCM(view, 44, samples);
 
-      view.setUint16(
-        20,
-        1,
-        true
-      );
-
-      view.setUint16(
-        22,
-        1,
-        true
-      );
-
-      view.setUint32(
-        24,
-        sampleRate,
-        true
-      );
-
-      view.setUint32(
-        28,
-        sampleRate * 2,
-        true
-      );
-
-      view.setUint16(
-        32,
-        2,
-        true
-      );
-
-      view.setUint16(
-        34,
-        16,
-        true
-      );
-
-      writeString(
-        view,
-        36,
-        "data"
-      );
-
-      view.setUint32(
-        40,
-        samples.length * 2,
-        true
-      );
-
-      floatTo16BitPCM(
-        view,
-        44,
-        samples
-      );
-
-      return new Blob(
-        [view],
-        {
-          type: "audio/wav"
-        }
-      );
-    };
+    return new Blob(
+      [view],
+      { type: "audio/wav" }
+    );
+  };
 
   // =========================================
   // WRITE STRING
   // =========================================
 
-  const writeString =
-    (
-      view,
-      offset,
-      string
-    ) => {
-
-      for (
-        let i = 0;
-        i < string.length;
-        i++
-      ) {
-
-        view.setUint8(
-          offset + i,
-          string.charCodeAt(i)
-        );
-      }
-    };
+  const writeString = (view, offset, string) => {
+    for (let i = 0; i < string.length; i++) {
+      view.setUint8(
+        offset + i,
+        string.charCodeAt(i)
+      );
+    }
+  };
 
   // =========================================
   // CONVERT AUDIO
   // =========================================
 
-  const floatTo16BitPCM =
-    (
-      output,
-      offset,
-      input
-    ) => {
+  const floatTo16BitPCM = (output, offset, input) => {
+    for (let i = 0; i < input.length; i++) {
 
-      for (
-        let i = 0;
-        i < input.length;
-        i++
-      ) {
+      let sample = Math.max(
+        -1,
+        Math.min(1, input[i])
+      );
 
-        let sample =
-          Math.max(
-            -1,
-            Math.min(
-              1,
-              input[i]
-            )
-          );
+      sample = sample < 0
+        ? sample * 0x8000
+        : sample * 0x7fff;
 
-        sample =
-          sample < 0
-            ? sample * 0x8000
-            : sample * 0x7fff;
-
-        output.setInt16(
-          offset + i * 2,
-          sample,
-          true
-        );
-      }
-    };
+      output.setInt16(
+        offset + i * 2,
+        sample,
+        true
+      );
+    }
+  };
 
   // =========================================
   // SEND AUDIO TO BACKEND
   // =========================================
 
-  const sendAudio =
-    async (audioBlob) => {
+  const sendAudio = async (audioBlob) => {
+    try {
+      setLoading(true);
+      setError("");
 
-      try {
+      const user = auth.currentUser;
 
-        setLoading(true);
-        setError("");
-
-        const user =
-          auth.currentUser;
-
-        if (!user) {
-
-          throw new Error(
-            "Please log in before using Voice Emotion Detection."
-          );
-        }
-
-        const formData =
-          new FormData();
-
-        formData.append(
-          "audio",
-          audioBlob,
-          "voice.wav"
+      if (!user) {
+        throw new Error(
+          "Please log in before using Voice Emotion Detection."
         );
-
-        console.log(
-          "Sending WAV audio to backend..."
-        );
-
-        const response =
-          await fetch(
-            `${API_URL}/predict-voice`,
-            {
-              method: "POST",
-              body: formData
-            }
-          );
-
-        const data =
-          await response.json();
-
-        console.log(
-          "Backend response:",
-          data
-        );
-
-        if (
-          !response.ok ||
-          !data.success
-        ) {
-
-          throw new Error(
-            data.error ||
-              "Voice emotion detection failed"
-          );
-        }
-
-        // =====================================
-        // SHOW RESULT IMMEDIATELY
-        // =====================================
-
-        setEmotion(
-          data.emotion
-        );
-
-        setConfidence(
-          data.confidence
-        );
-
-        // =====================================
-        // WELLNESS INDICATOR (low mood / stress)
-        // =====================================
-        const history = addToVoiceHistory(
-          user.uid,
-          data.emotion,
-          data.confidence
-        );
-
-        setWellness(
-          analyzeWellness(
-            data.emotion,
-            data.confidence,
-            history
-          )
-        );
-
-        /*
-         IMPORTANT:
-
-         Do NOT wait for PostgreSQL here.
-
-         The emotion result is already available,
-         so show it immediately.
-        */
-
-        setLoading(false);
-
-        // =====================================
-        // SAVE MOOD IN BACKGROUND
-        // =====================================
-
-        saveMood(
-          data.emotion,
-          data.confidence
-        ).catch(
-          (saveError) => {
-
-            console.error(
-              "Background mood save error:",
-              saveError
-            );
-
-          }
-        );
-
-      } catch (err) {
-
-        console.error(
-          "Voice error:",
-          err
-        );
-
-        setError(
-          err.message ||
-            "Voice analysis failed"
-        );
-
-        setLoading(false);
       }
-    };
+
+      const formData = new FormData();
+
+      formData.append(
+        "audio",
+        audioBlob,
+        "voice.wav"
+      );
+
+      console.log("Sending WAV audio to backend...");
+
+      const response = await fetch(
+        `${API_URL}/predict-voice`,
+        {
+          method: "POST",
+          body: formData
+        }
+      );
+
+      const data = await response.json();
+
+      console.log("Backend response:", data);
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.error || "Voice emotion detection failed"
+        );
+      }
+
+      // SHOW EMOTION RESULT
+      setEmotion(data.emotion);
+      setConfidence(data.confidence);
+
+      // WELLNESS INDICATOR
+      const history = addToVoiceHistory(
+        user.uid,
+        data.emotion,
+        data.confidence
+      );
+
+      setWellness(
+        analyzeWellness(
+          data.emotion,
+          data.confidence,
+          history
+        )
+      );
+
+      setLoading(false);
+
+      // SAVE MOOD IN BACKGROUND
+      saveMood(
+        data.emotion,
+        data.confidence
+      ).catch((saveError) => {
+        console.error(
+          "Background mood save error:",
+          saveError
+        );
+      });
+
+    } catch (err) {
+      console.error("Voice error:", err);
+
+      setError(
+        err.message || "Voice analysis failed"
+      );
+
+      setLoading(false);
+    }
+  };
 
   // =========================================
   // SAVE VOICE MOOD TO POSTGRESQL
   // =========================================
 
-  const saveMood =
-    async (
-      detectedEmotion,
-      detectedConfidence
-    ) => {
+  const saveMood = async (
+    detectedEmotion,
+    detectedConfidence
+  ) => {
+    try {
+      const user = auth.currentUser;
 
-      try {
+      if (!user) {
+        throw new Error("User is not logged in.");
+      }
 
-        const user =
-          auth.currentUser;
+      console.log("Saving voice mood to PostgreSQL...");
 
-        if (!user) {
+      const response = await fetch(
+        `${API_URL}/moods`,
+        {
+          method: "POST",
 
-          throw new Error(
-            "User is not logged in."
-          );
+          headers: {
+            "Content-Type": "application/json"
+          },
+
+          body: JSON.stringify({
+            firebase_uid: user.uid,
+            mood: detectedEmotion,
+            source: "voice",
+            confidence: detectedConfidence,
+            note: "Detected using voice emotion analysis."
+          })
         }
+      );
 
-        console.log(
-          "Saving voice mood to PostgreSQL..."
-        );
+      const data = await response.json();
 
-        const response =
-          await fetch(
-            `${API_URL}/moods`,
-            {
-              method: "POST",
-
-              headers: {
-                "Content-Type":
-                  "application/json"
-              },
-
-              body: JSON.stringify({
-                firebase_uid:
-                  user.uid,
-
-                mood:
-                  detectedEmotion,
-
-                source:
-                  "voice",
-
-                confidence:
-                  detectedConfidence,
-
-                note:
-                  "Detected using voice emotion analysis."
-              })
-            }
-          );
-
-        const data =
-          await response.json();
-
-        if (!response.ok) {
-
-          throw new Error(
-            data.error ||
-              "Failed to save mood"
-          );
-        }
-
-        console.log(
-          "Voice mood saved to PostgreSQL:",
-          data
-        );
-
-        // =====================================
-        // UPDATE OTHER COMPONENTS
-        // =====================================
-
-        window.dispatchEvent(
-          new Event(
-            "moodUpdated"
-          )
-        );
-
-      } catch (err) {
-
-        console.error(
-          "Database save error:",
-          err
-        );
-
-        /*
-         Do not show a blocking error
-         after the emotion has already
-         been detected successfully.
-        */
-
-        console.log(
-          "Emotion detected successfully, but database save failed."
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.error || "Failed to save mood"
         );
       }
-    };
+
+      console.log(
+        "Voice mood saved to PostgreSQL:",
+        data
+      );
+
+      window.dispatchEvent(
+        new Event("moodUpdated")
+      );
+
+    } catch (err) {
+      console.error("Database save error:", err);
+
+      console.log(
+        "Emotion detected successfully, but database save failed."
+      );
+    }
+  };
 
   // =========================================
   // EMOTION EMOJI
   // =========================================
 
-  const getEmotionEmoji =
-    (value) => {
-
-      const emojis = {
-
-        Happy: "😊",
-
-        Sad: "😔",
-
-        Angry: "😠",
-
-        Neutral: "😐",
-
-        Fear: "😨",
-
-        Disgust: "🤢",
-
-        Surprise: "😮",
-
-        Calm: "😌",
-
-        Anxious: "😟"
-      };
-
-      return (
-        emojis[value] ||
-        "🧠"
-      );
+  const getEmotionEmoji = (value) => {
+    const emojis = {
+      Happy: "😊",
+      Sad: "😔",
+      Angry: "😠",
+      Neutral: "😐",
+      Fear: "😨",
+      Disgust: "🤢",
+      Surprise: "😮",
+      Calm: "😌",
+      Anxious: "😟"
     };
+
+    return emojis[value] || "🧠";
+  };
 
   // =========================================
   // UI
@@ -892,164 +593,126 @@ function VoiceEmotion() {
           will analyze your voice emotion.
         </p>
 
-        {/* ===================================
-            RECORD BUTTON
-        =================================== */}
+        {/* RECORD BUTTON */}
 
         {!recording ? (
-
           <button
             className="voice-record-button"
-            onClick={
-              startRecording
-            }
+            onClick={startRecording}
             disabled={loading}
           >
             🎤 Start Recording
           </button>
-
         ) : (
-
           <button
             className="voice-record-button recording"
-            onClick={
-              stopRecording
-            }
+            onClick={stopRecording}
           >
             ⏹️ Stop Recording
           </button>
-
         )}
 
-        {/* ===================================
-            RECORDING
-        =================================== */}
+        {/* RECORDING */}
 
         {recording && (
-
           <p className="recording-text">
             🔴 Recording... Speak now
           </p>
-
         )}
 
-        {/* ===================================
-            ANALYZING
-        =================================== */}
+        {/* ANALYZING */}
 
         {loading && (
-
           <p className="voice-loading">
             🤖 Analyzing your voice...
           </p>
-
         )}
 
-        {/* ===================================
-            ERROR
-        =================================== */}
+        {/* ERROR */}
 
         {error && (
-
           <div className="voice-error">
             ❌ {error}
           </div>
-
         )}
 
-        {/* ===================================
-            EMOTION RESULT
-        =================================== */}
+        {/* EMOTION RESULT */}
 
-        {emotion &&
-          !loading && (
+        {emotion && !loading && (
+          <div className="emotion-result">
 
-            <div className="emotion-result">
-
-              <div className="emotion-result-icon">
-
-                {getEmotionEmoji(
-                  emotion
-                )}
-
-              </div>
-
-              <h3>
-                Detected Emotion
-              </h3>
-
-              <div className="emotion-name">
-                {emotion}
-              </div>
-
-              {confidence !== null && (
-
-                <div className="confidence">
-
-                  Confidence:{" "}
-
-                  {(
-                    confidence * 100
-                  ).toFixed(1)}
-
-                  %
-
-                </div>
-
-              )}
-
-              <p>
-                💾 Mood saved to Mood Analytics
-              </p>
-
-              {wellness && (
-                <div
-                  className="wellness-indicator"
-                  style={{
-                    marginTop: "18px",
-                    padding: "14px 16px",
-                    borderRadius: "12px",
-                    borderLeft: `5px solid ${wellness.color}`,
-                    background: "rgba(127,127,127,0.12)",
-                    textAlign: "left"
-                  }}
-                >
-                  <div style={{ fontWeight: 700, marginBottom: "6px" }}>
-                    🩺 Wellness indicator:{" "}
-                    <span style={{ color: wellness.color }}>
-                      {wellness.levelLabel}
-                    </span>
-                  </div>
-
-                  <div style={{ fontWeight: 600 }}>
-                    {wellness.title}
-                  </div>
-
-                  <p style={{ margin: "6px 0" }}>
-                    {wellness.detail}
-                  </p>
-
-                  <p style={{ margin: "6px 0" }}>
-                    💡 {wellness.tip}
-                  </p>
-
-                  <p
-                    style={{
-                      fontSize: "12px",
-                      opacity: 0.75,
-                      margin: "10px 0 0"
-                    }}
-                  >
-                    This is a wellness indicator based on voice tone
-                    only. It is not a medical diagnosis. Only a doctor
-                    or psychologist can diagnose depression or anxiety.
-                  </p>
-                </div>
-              )}
-
+            <div className="emotion-result-icon">
+              {getEmotionEmoji(emotion)}
             </div>
 
-          )}
+            <h3>
+              Detected Emotion
+            </h3>
+
+            <div className="emotion-name">
+              {emotion}
+            </div>
+
+            <p>
+              💾 Mood saved to Mood Analytics
+            </p>
+
+            {/* WELLNESS INDICATOR */}
+
+            {wellness && (
+              <div
+                className="wellness-indicator"
+                style={{
+                  marginTop: "18px",
+                  padding: "14px 16px",
+                  borderRadius: "12px",
+                  borderLeft: `5px solid ${wellness.color}`,
+                  background: "rgba(127,127,127,0.12)",
+                  textAlign: "left"
+                }}
+              >
+
+                <div
+                  style={{
+                    fontWeight: 700,
+                    marginBottom: "6px"
+                  }}
+                >
+                  🩺 Wellness indicator:{" "}
+                  <span style={{ color: wellness.color }}>
+                    {wellness.levelLabel}
+                  </span>
+                </div>
+
+                <div style={{ fontWeight: 600 }}>
+                  {wellness.title}
+                </div>
+
+                <p style={{ margin: "6px 0" }}>
+                  {wellness.detail}
+                </p>
+
+                <p style={{ margin: "6px 0" }}>
+                  💡 {wellness.tip}
+                </p>
+
+                <p
+                  style={{
+                    fontSize: "12px",
+                    opacity: 0.75,
+                    margin: "10px 0 0"
+                  }}
+                >
+                  This is a wellness indicator based on voice tone
+                  only. It is not a medical diagnosis. Only a doctor
+                  or psychologist can diagnose depression or anxiety.
+                </p>
+
+              </div>
+            )}
+
+          </div>
+        )}
 
       </div>
 
